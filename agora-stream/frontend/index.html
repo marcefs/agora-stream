@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<title>AgoraStream — Transmitir</title>
+<script src="https://download.agora.io/sdk/release/AgoraRTC_N-4.21.0.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap');
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#070a0f;--surface:#0d1219;--surface2:#131b26;--border:#1c2a3e;
+  --accent:#e63946;--green:#2ec4b6;--orange:#f4a261;--text:#e8edf5;--muted:#4e607a;
+}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:'Syne',sans-serif;
+  overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+
+/* SETUP */
+#setup{
+  height:100vh;display:flex;flex-direction:column;align-items:center;
+  padding:env(safe-area-inset-top,1rem) 1.2rem 1.2rem;overflow-y:auto;
+  background:radial-gradient(ellipse 100% 55% at 50% 0%,#0c1e38,var(--bg) 65%);
+}
+.logo{margin-top:1.5rem;font-size:1.9rem;font-weight:800;letter-spacing:-.04em;
+  background:linear-gradient(135deg,#fff 30%,var(--orange));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;}
+.logo span{-webkit-text-fill-color:var(--accent)}
+.sub{font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.18em;
+  color:var(--muted);text-transform:uppercase;margin-bottom:1.5rem}
+.card{width:100%;max-width:440px;background:var(--surface);border:1px solid var(--border);
+  border-radius:16px;padding:1.4rem;}
+.card h2{font-size:1rem;font-weight:700;margin-bottom:1.2rem}
+.field{margin-bottom:1rem}
+.field label{display:block;font-family:'Space Mono',monospace;font-size:.6rem;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:.4rem}
+.field input{width:100%;background:var(--surface2);border:1px solid var(--border);
+  border-radius:10px;padding:.75rem 1rem;color:var(--text);font-family:'Syne',sans-serif;
+  font-size:1rem;outline:none;transition:border-color .2s;-webkit-appearance:none;}
+.field input:focus{border-color:var(--accent)}
+.field input::placeholder{color:var(--muted)}
+
+#preview-wrap{position:relative;background:#000;border-radius:12px;overflow:hidden;
+  aspect-ratio:9/16;max-height:300px;margin:1rem 0;border:1px solid var(--border);}
+#preview-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:.6rem;color:var(--muted);}
+#preview-placeholder svg{opacity:.3}
+#local-preview{width:100%;height:100%;object-fit:cover}
+.flip-btn{position:absolute;top:.5rem;right:.5rem;background:rgba(0,0,0,.5);border:none;
+  border-radius:6px;padding:.3rem .6rem;color:rgba(255,255,255,.7);cursor:pointer;
+  font-size:.7rem;font-family:'Space Mono',monospace;display:none}
+
+.btn-stack{display:flex;flex-direction:column;gap:.6rem;margin-top:.5rem}
+.btn{width:100%;padding:.9rem;border:none;border-radius:12px;font-family:'Syne',sans-serif;
+  font-size:1rem;font-weight:700;cursor:pointer;transition:opacity .12s;}
+.btn:active{opacity:.75}
+.btn-cam{background:var(--surface2);color:var(--text);border:1px solid var(--border)}
+.btn-live{background:var(--accent);color:#fff}
+.btn-live:disabled{background:var(--border);color:var(--muted)}
+
+/* LIVE */
+#live{display:none;position:fixed;inset:0;flex-direction:column;background:#000}
+#live.active{display:flex}
+#host-video{flex:1;width:100%;object-fit:cover}
+
+.hud-top{position:absolute;top:0;left:0;right:0;z-index:10;
+  padding:env(safe-area-inset-top,.8rem) 1rem .8rem;
+  display:flex;justify-content:space-between;align-items:center;
+  background:linear-gradient(to bottom,rgba(0,0,0,.7),transparent);}
+.live-badge{display:flex;align-items:center;gap:.35rem;background:var(--accent);color:#fff;
+  padding:.28rem .65rem;border-radius:6px;font-family:'Space Mono',monospace;
+  font-size:.68rem;font-weight:700;letter-spacing:.08em}
+.live-dot{width:6px;height:6px;background:#fff;border-radius:50%;animation:blink 1s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.15}}
+.hud-stats{display:flex;gap:.6rem}
+.hud-stat{font-family:'Space Mono',monospace;font-size:.7rem;color:rgba(255,255,255,.85);
+  background:rgba(0,0,0,.45);padding:.22rem .5rem;border-radius:4px}
+
+.hud-bottom{position:absolute;bottom:0;left:0;right:0;z-index:10;
+  padding:.8rem 1rem env(safe-area-inset-bottom,1rem);
+  background:linear-gradient(to top,rgba(0,0,0,.85),transparent);}
+.channel-label{font-family:'Space Mono',monospace;font-size:.63rem;
+  color:rgba(255,255,255,.45);margin-bottom:.6rem;text-align:center;letter-spacing:.1em}
+.ctrl-row{display:flex;justify-content:center;gap:.65rem;align-items:flex-end}
+.ctrl-btn{display:flex;flex-direction:column;align-items:center;gap:.3rem;
+  background:rgba(255,255,255,.1);backdrop-filter:blur(8px);
+  border:1px solid rgba(255,255,255,.15);border-radius:14px;
+  padding:.65rem .8rem;cursor:pointer;color:#fff;
+  font-family:'Space Mono',monospace;font-size:.54rem;letter-spacing:.04em;
+  -webkit-tap-highlight-color:transparent;transition:transform .1s;min-width:56px}
+.ctrl-btn:active{transform:scale(.92)}
+.ctrl-btn svg{width:21px;height:21px;stroke-width:1.7}
+.ctrl-btn.off{background:rgba(230,57,70,.25);border-color:var(--accent);color:var(--accent)}
+.ctrl-btn.end-btn{background:var(--accent);border-color:transparent;padding:.8rem 1.2rem}
+
+.link-pill{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  background:rgba(7,10,15,.88);backdrop-filter:blur(14px);border:1px solid var(--border);
+  border-radius:14px;padding:1.1rem 1.2rem;text-align:center;z-index:20;
+  display:none;width:min(300px,85vw);}
+.link-pill.show{display:block}
+.lp-title{font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.12em;
+  color:var(--muted);text-transform:uppercase;margin-bottom:.5rem}
+.lp-url{font-family:'Space Mono',monospace;font-size:.6rem;color:var(--text);
+  word-break:break-all;margin-bottom:.8rem;line-height:1.5}
+.lp-btns{display:flex;gap:.5rem}
+.lp-btn{flex:1;padding:.55rem;border:none;border-radius:8px;
+  font-family:'Syne',sans-serif;font-size:.8rem;font-weight:700;cursor:pointer}
+.lp-copy{background:var(--green);color:var(--bg)}
+.lp-close{background:var(--surface2);color:var(--muted)}
+
+.toast{position:fixed;bottom:7rem;left:50%;transform:translateX(-50%) translateY(60px);
+  background:rgba(13,18,25,.95);border:1px solid var(--border);border-radius:10px;
+  padding:.6rem 1.1rem;font-size:.82rem;z-index:100;
+  transition:transform .28s cubic-bezier(.34,1.56,.64,1);
+  box-shadow:0 8px 24px rgba(0,0,0,.5);white-space:nowrap}
+.toast.show{transform:translateX(-50%) translateY(0)}
+.toast.success{border-color:var(--green);color:var(--green)}
+.toast.error{border-color:var(--accent);color:var(--accent)}
+</style>
+</head>
+<body>
+
+<div id="setup">
+  <div class="logo">Agora<span>Stream</span></div>
+  <p class="sub">Transmissor mobile</p>
+  <div class="card">
+    <h2>Configurar live</h2>
+    <div class="field"><label>Seu nome</label>
+      <input id="host-name" type="text" placeholder="Ex: João Silva" autocomplete="name"/></div>
+    <div class="field"><label>Nome do canal</label>
+      <input id="channel-input" type="text" placeholder="Ex: minha-live"
+             autocorrect="off" autocapitalize="none" spellcheck="false"/></div>
+    <div class="field"><label>URL do backend (ngrok)</label>
+      <input id="backend-url" type="url" placeholder="https://abc123.ngrok-free.app"
+             value="http://localhost:3000"/></div>
+
+    <div id="preview-wrap">
+      <div id="preview-placeholder">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/>
+        </svg>
+        <span style="font-size:.75rem;font-family:'Space Mono',monospace">Toque para ativar câmera</span>
+      </div>
+      <div id="local-preview"></div>
+      <button class="flip-btn" id="flip-btn-preview" onclick="flipCamera()">🔄 Virar câmera</button>
+    </div>
+
+    <div class="btn-stack">
+      <button class="btn btn-cam" id="cam-btn" onclick="togglePreview()">📷 Ativar câmera</button>
+      <button class="btn btn-live" id="go-live-btn" onclick="goLive()" disabled>🔴 Ir ao Vivo</button>
+    </div>
+  </div>
+</div>
+
+<div id="live">
+  <div class="hud-top">
+    <div class="live-badge"><div class="live-dot"></div>AO VIVO</div>
+    <div class="hud-stats">
+      <div class="hud-stat" id="hud-viewers">👁 0</div>
+      <div class="hud-stat" id="hud-duration">00:00</div>
+    </div>
+  </div>
+
+  <div id="host-video"></div>
+
+  <div class="link-pill" id="link-pill">
+    <div class="lp-title">Link para espectadores</div>
+    <div class="lp-url" id="link-url">—</div>
+    <div class="lp-btns">
+      <button class="lp-btn lp-copy" onclick="copyLink()">📋 Copiar</button>
+      <button class="lp-btn lp-close" onclick="closeLinkPill()">Fechar</button>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="channel-label" id="hud-channel">—</div>
+    <div class="ctrl-row">
+      <button class="ctrl-btn" id="btn-mic" onclick="toggleMic()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>
+        </svg>Mic
+      </button>
+      <button class="ctrl-btn" id="btn-cam2" onclick="toggleCam()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/>
+        </svg>Câmera
+      </button>
+      <button class="ctrl-btn" id="btn-flip" onclick="flipCamera()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M1 4v6h6"/><path d="M23 20v-6h-6"/>
+          <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15"/>
+        </svg>Virar
+      </button>
+      <button class="ctrl-btn" onclick="showLink()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+        </svg>Link
+      </button>
+      <button class="ctrl-btn end-btn" onclick="endStream()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          <circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6"/>
+        </svg>Encerrar
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let BACKEND = 'http://localhost:3000';
+let agoraClient = null, localVideoTrack = null, localAudioTrack = null, tempVideoTrack = null;
+let micMuted = false, camMuted = false, useFrontCam = true, previewStarted = false;
+let startTime = null, timerInterval = null, viewerPoll = null, currentChannel = '';
+
+async function togglePreview() {
+  BACKEND = (document.getElementById('backend-url').value || 'http://localhost:3000').replace(/\/$/,'');
+  if (!previewStarted) {
+    try {
+      tempVideoTrack = await AgoraRTC.createCameraVideoTrack({ facingMode: useFrontCam ? 'user' : 'environment' });
+      document.getElementById('preview-placeholder').style.display = 'none';
+      tempVideoTrack.play('local-preview');
+      document.getElementById('cam-btn').textContent = '📷 Desativar câmera';
+      document.getElementById('flip-btn-preview').style.display = 'block';
+      document.getElementById('go-live-btn').disabled = false;
+      previewStarted = true;
+    } catch(e) { toast('Câmera: ' + e.message, 'error'); }
+  } else {
+    if (tempVideoTrack) { tempVideoTrack.stop(); tempVideoTrack.close(); tempVideoTrack = null; }
+    document.getElementById('local-preview').innerHTML = '';
+    document.getElementById('preview-placeholder').style.display = 'flex';
+    document.getElementById('cam-btn').textContent = '📷 Ativar câmera';
+    document.getElementById('flip-btn-preview').style.display = 'none';
+    document.getElementById('go-live-btn').disabled = true;
+    previewStarted = false;
+  }
+}
+
+async function flipCamera() {
+  useFrontCam = !useFrontCam;
+  const mode = useFrontCam ? 'user' : 'environment';
+  if (previewStarted && !agoraClient) {
+    if (tempVideoTrack) { tempVideoTrack.stop(); tempVideoTrack.close(); }
+    tempVideoTrack = await AgoraRTC.createCameraVideoTrack({ facingMode: mode });
+    tempVideoTrack.play('local-preview');
+  } else if (localVideoTrack) {
+    const devices = await AgoraRTC.getCameras();
+    const target  = devices.find(d => useFrontCam ? d.label.toLowerCase().includes('front') : d.label.toLowerCase().includes('back'));
+    if (target) await localVideoTrack.setDevice(target.deviceId);
+    toast(useFrontCam ? 'Câmera frontal' : 'Câmera traseira');
+  }
+}
+
+async function goLive() {
+  const channel  = document.getElementById('channel-input').value.trim();
+  const hostName = document.getElementById('host-name').value.trim() || 'Anônimo';
+  BACKEND = (document.getElementById('backend-url').value || '').replace(/\/$/,'');
+  if (!channel)  return toast('Digite o nome do canal', 'error');
+  if (!BACKEND)  return toast('Digite a URL do backend', 'error');
+  document.getElementById('go-live-btn').disabled = true;
+  document.getElementById('go-live-btn').textContent = 'Conectando...';
+  try {
+    const appRes  = await fetch(`${BACKEND}/app-id`);
+    const appData = await appRes.json();
+    if (appData.error) throw new Error(appData.error);
+    const uid      = Math.floor(Math.random() * 100000);
+    const tokenRes = await fetch(`${BACKEND}/token?channel=${encodeURIComponent(channel)}&role=host&uid=${uid}`);
+    const tokenData = await tokenRes.json();
+    if (tokenData.error) throw new Error(tokenData.error);
+    agoraClient = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
+    await agoraClient.setClientRole('host');
+    if (tempVideoTrack) { tempVideoTrack.stop(); tempVideoTrack.close(); tempVideoTrack = null; }
+    [localAudioTrack, localVideoTrack] = await AgoraRTC.createMicrophoneAndCameraTracks(
+      {}, { facingMode: useFrontCam ? 'user' : 'environment', encoderConfig: '480p_1' }
+    );
+    await agoraClient.join(appData.appId, channel, tokenData.token, uid);
+    await agoraClient.publish([localAudioTrack, localVideoTrack]);
+    localVideoTrack.play('host-video');
+    await fetch(`${BACKEND}/streams/start`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ channel, hostName })
+    });
+    currentChannel = channel;
+    // Montar link para espectadores (trocar porta do backend para frontend)
+    const frontendBase = BACKEND.replace(':3000','').replace(/\/api$/,'');
+    document.getElementById('link-url').textContent = `${frontendBase}:5500/viewer.html?channel=${encodeURIComponent(channel)}`;
+    document.getElementById('hud-channel').textContent = '📡 ' + channel;
+    try { await navigator.wakeLock?.request('screen'); } catch {}
+    document.getElementById('setup').style.display = 'none';
+    document.getElementById('live').classList.add('active');
+    startTime = Date.now();
+    timerInterval = setInterval(updateDuration, 1000);
+    viewerPoll    = setInterval(pollViewers, 6000);
+    showLink(); setTimeout(closeLinkPill, 6000);
+    toast('🎥 Ao vivo!', 'success');
+  } catch(e) {
+    toast(e.message, 'error');
+    document.getElementById('go-live-btn').disabled = false;
+    document.getElementById('go-live-btn').textContent = '🔴 Ir ao Vivo';
+  }
+}
+
+async function toggleMic() {
+  if (!localAudioTrack) return;
+  micMuted = !micMuted;
+  await localAudioTrack.setEnabled(!micMuted);
+  document.getElementById('btn-mic').classList.toggle('off', micMuted);
+  toast(micMuted ? '🔇 Mic desligado' : '🎤 Mic ligado');
+}
+async function toggleCam() {
+  if (!localVideoTrack) return;
+  camMuted = !camMuted;
+  await localVideoTrack.setEnabled(!camMuted);
+  document.getElementById('btn-cam2').classList.toggle('off', camMuted);
+  toast(camMuted ? '📵 Câmera off' : '📹 Câmera on');
+}
+async function endStream() {
+  if (!confirm('Encerrar a transmissão?')) return;
+  clearInterval(timerInterval); clearInterval(viewerPoll);
+  if (localAudioTrack) { localAudioTrack.stop(); localAudioTrack.close(); }
+  if (localVideoTrack) { localVideoTrack.stop(); localVideoTrack.close(); }
+  if (agoraClient) await agoraClient.leave();
+  await fetch(`${BACKEND}/streams/stop`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ channel: currentChannel }) }).catch(()=>{});
+  window.location.reload();
+}
+function showLink()      { document.getElementById('link-pill').classList.add('show') }
+function closeLinkPill() { document.getElementById('link-pill').classList.remove('show') }
+function copyLink() {
+  const url = document.getElementById('link-url').textContent;
+  navigator.clipboard?.writeText(url).then(() => { toast('Link copiado!', 'success'); closeLinkPill(); }).catch(() => {
+    const el = document.createElement('textarea');
+    el.value = url; document.body.appendChild(el); el.select(); document.execCommand('copy'); document.body.removeChild(el);
+    toast('Link copiado!', 'success'); closeLinkPill();
+  });
+}
+function updateDuration() {
+  const s = Math.floor((Date.now()-startTime)/1000);
+  document.getElementById('hud-duration').textContent = String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+}
+async function pollViewers() {
+  try {
+    const r = await fetch(`${BACKEND}/streams`);
+    const d = await r.json();
+    const s = d.streams.find(x => x.channel === currentChannel);
+    document.getElementById('hud-viewers').textContent = '👁 ' + (s?.viewers ?? 0);
+  } catch {}
+}
+let toastTimer;
+function toast(msg, type='') {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.className = 'toast show' + (type ? ' '+type : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+}
+const p = new URLSearchParams(location.search);
+if (p.get('backend')) document.getElementById('backend-url').value = p.get('backend');
+</script>
+</body>
+</html>
